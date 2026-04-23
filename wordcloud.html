@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>即時文字雲 — 課堂互動</title>
+<script src="https://cdn.jsdelivr.net/npm/wordcloud@1.2.2/src/wordcloud2.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: #0f172a;
+    color: #f1f5f9;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 頂部輸入區 */
+  .input-panel {
+    background: linear-gradient(135deg, #1e3a5f, #1e40af);
+    padding: 24px 32px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+  }
+
+  .input-panel h1 {
+    font-size: 1.3rem;
+    font-weight: 700;
+    white-space: nowrap;
+    letter-spacing: 0.05em;
+  }
+
+  .input-panel h1 span { color: #93c5fd; }
+
+  .input-wrap {
+    display: flex;
+    gap: 10px;
+    flex: 1;
+    min-width: 240px;
+  }
+
+  #wordInput {
+    flex: 1;
+    padding: 12px 18px;
+    border-radius: 12px;
+    border: 2px solid #3b82f6;
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    font-size: 1.1rem;
+    outline: none;
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  #wordInput::placeholder { color: rgba(255,255,255,0.5); }
+  #wordInput:focus { border-color: #60a5fa; background: rgba(255,255,255,0.15); }
+
+  #submitBtn {
+    padding: 12px 24px;
+    background: #3b82f6;
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+    white-space: nowrap;
+  }
+
+  #submitBtn:hover { background: #2563eb; }
+  #submitBtn:active { transform: scale(0.97); }
+  #submitBtn:disabled { background: #475569; cursor: not-allowed; }
+
+  /* 統計列 */
+  .stats-bar {
+    background: #1e293b;
+    padding: 8px 32px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    font-size: 0.85rem;
+    color: #94a3b8;
+    border-bottom: 1px solid #334155;
+  }
+
+  .stats-bar .stat { display: flex; align-items: center; gap: 6px; }
+  .stats-bar .stat strong { color: #60a5fa; font-size: 1rem; }
+  .live-dot {
+    width: 8px; height: 8px;
+    background: #22c55e;
+    border-radius: 50%;
+    animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* 文字雲主畫面 */
+  .cloud-area {
+    flex: 1;
+    position: relative;
+    padding: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #wordcloudCanvas {
+    max-width: 100%;
+    border-radius: 16px;
+  }
+
+  .empty-hint {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    color: #475569;
+    pointer-events: none;
+  }
+
+  .empty-hint .icon { font-size: 4rem; margin-bottom: 12px; }
+  .empty-hint p { font-size: 1.1rem; }
+
+  /* 底部老師控制列 */
+  .teacher-bar {
+    background: #1e293b;
+    padding: 10px 32px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-top: 1px solid #334155;
+    font-size: 0.82rem;
+    color: #64748b;
+  }
+
+  #clearBtn {
+    padding: 6px 16px;
+    background: transparent;
+    border: 1px solid #ef4444;
+    color: #ef4444;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+  }
+
+  #clearBtn:hover { background: #ef4444; color: #fff; }
+
+  /* 提示訊息 */
+  .toast {
+    position: fixed;
+    bottom: 70px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: #22c55e;
+    color: #fff;
+    padding: 10px 24px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity 0.3s, transform 0.3s;
+    pointer-events: none;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.error { background: #ef4444; }
+
+  /* 排行榜（hover 顯示） */
+  .top-words {
+    position: fixed;
+    top: 110px;
+    right: 20px;
+    background: rgba(30, 41, 59, 0.95);
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 12px 16px;
+    width: 160px;
+    font-size: 0.82rem;
+    color: #94a3b8;
+  }
+
+  .top-words h3 { color: #60a5fa; margin-bottom: 8px; font-size: 0.85rem; }
+  .top-words .word-rank {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    border-bottom: 1px solid #1e293b;
+  }
+  .top-words .word-rank:last-child { border-bottom: none; }
+  .top-words .word-rank span:first-child { color: #e2e8f0; }
+  .top-words .word-rank span:last-child { color: #3b82f6; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- 頂部輸入區 -->
+<div class="input-panel">
+  <h1>🌤️ 即時<span>文字雲</span></h1>
+  <div class="input-wrap">
+    <input id="wordInput" type="text" placeholder="輸入你的關鍵字，按 Enter 送出…" maxlength="20" autocomplete="off">
+    <button id="submitBtn">送出</button>
+  </div>
+</div>
+
+<!-- 統計列 -->
+<div class="stats-bar">
+  <div class="live-dot"></div>
+  <div class="stat">共 <strong id="totalCount">0</strong> 則回應</div>
+  <div class="stat">不同詞彙 <strong id="uniqueCount">0</strong> 個</div>
+  <div class="stat" id="topWordStat" style="display:none">
+    最熱門：<strong id="topWord">—</strong>
+  </div>
+</div>
+
+<!-- 文字雲 -->
+<div class="cloud-area">
+  <canvas id="wordcloudCanvas"></canvas>
+  <div class="empty-hint" id="emptyHint">
+    <div class="icon">☁️</div>
+    <p>等待同學輸入關鍵字…</p>
+  </div>
+</div>
+
+<!-- 老師控制列 -->
+<div class="teacher-bar">
+  <span>老師控制區</span>
+  <button id="clearBtn">🗑️ 清空所有資料</button>
+  <span id="projectInfo" style="margin-left:auto; color:#334155;">test-d2fb7 · wordcloud_words</span>
+</div>
+
+<!-- 排行榜 -->
+<div class="top-words" id="topWordsList">
+  <h3>🏆 熱門前 5</h3>
+  <div id="rankingItems"><div style="color:#475569">（等待資料…）</div></div>
+</div>
+
+<!-- 提示訊息 -->
+<div class="toast" id="toast"></div>
+
+<!-- Firebase SDK -->
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
+import {
+  getFirestore,
+  collection,
+  addDoc,
+  getDocs,
+  deleteDoc,
+  doc,
+  serverTimestamp,
+  onSnapshot,
+  query,
+  orderBy
+} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+
+// ── Firebase 設定 ──
+const firebaseConfig = {
+  apiKey: "AIzaSyBiJQjcBIyLlnLmtHjm799pUrWVjACc3tA",
+  authDomain: "test-d2fb7.firebaseapp.com",
+  projectId: "test-d2fb7",
+  storageBucket: "test-d2fb7.firebasestorage.app",
+  messagingSenderId: "46788104750",
+  appId: "1:46788104750:web:ce47ff6f8bae22851085bf"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const colRef = collection(db, 'wordcloud_words');
+
+// ── 工具函式 ──
+function showToast(msg, isError = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isError ? ' error' : '');
+  setTimeout(() => t.className = 'toast', 2200);
+}
+
+function resizeCanvas() {
+  const area = document.querySelector('.cloud-area');
+  const w = Math.min(area.clientWidth - 40, 1200);
+  const h = Math.max(area.clientHeight - 40, 300);
+  document.getElementById('wordcloudCanvas').width = w;
+  document.getElementById('wordcloudCanvas').height = h;
+}
+
+// ── 文字雲渲染 ──
+let wordFreq = {};
+let renderTimer = null;
+
+function renderCloud() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => {
+    const canvas = document.getElementById('wordcloudCanvas');
+    const entries = Object.entries(wordFreq).sort((a,b) => b[1]-a[1]);
+    const emptyHint = document.getElementById('emptyHint');
+
+    if (entries.length === 0) {
+      emptyHint.style.display = 'block';
+      WordCloud(canvas, { list: [] });
+      return;
+    }
+
+    emptyHint.style.display = 'none';
+
+    // 更新統計
+    const total = Object.values(wordFreq).reduce((a,b)=>a+b,0);
+    document.getElementById('totalCount').textContent = total;
+    document.getElementById('uniqueCount').textContent = entries.length;
+
+    if (entries.length > 0) {
+      document.getElementById('topWordStat').style.display = 'flex';
+      document.getElementById('topWord').textContent = entries[0][0];
+    }
+
+    // 排行榜
+    const top5 = entries.slice(0, 5);
+    document.getElementById('rankingItems').innerHTML = top5.map(([w,c]) =>
+      `<div class="word-rank"><span>${w}</span><span>${c}</span></div>`
+    ).join('');
+
+    // 計算字型大小
+    const maxCount = entries[0][1];
+    const list = entries.map(([w, c]) => [w, Math.max(14, Math.round(c / maxCount * 80) + 14)]);
+
+    const colors = ['#60a5fa','#34d399','#f472b6','#fbbf24','#a78bfa','#fb923c','#38bdf8','#4ade80'];
+
+    WordCloud(canvas, {
+      list,
+      gridSize: Math.round(canvas.width / 60),
+      weightFactor: 1,
+      fontFamily: 'PingFang TC, Microsoft JhengHei, sans-serif',
+      color: () => colors[Math.floor(Math.random() * colors.length)],
+      rotateRatio: 0.3,
+      rotationSteps: 2,
+      backgroundColor: 'transparent',
+      shrinkToFit: true,
+      drawOutOfBound: false,
+    });
+  }, 300);
+}
+
+// ── 即時監聽 Firestore ──
+onSnapshot(colRef, (snapshot) => {
+  wordFreq = {};
+  snapshot.forEach(d => {
+    const w = (d.data().word || '').trim().toLowerCase();
+    if (w) wordFreq[w] = (wordFreq[w] || 0) + 1;
+  });
+  renderCloud();
+});
+
+// ── 送出 ──
+async function submitWord() {
+  const input = document.getElementById('wordInput');
+  const word = input.value.trim();
+  if (!word) return;
+
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
+
+  try {
+    await addDoc(colRef, { word: word.toLowerCase(), submittedAt: serverTimestamp() });
+    input.value = '';
+    showToast(`「${word}」已送出！`);
+  } catch (e) {
+    showToast('送出失敗，請稍後再試', true);
+    console.error(e);
+  } finally {
+    btn.disabled = false;
+    input.focus();
+  }
+}
+
+document.getElementById('submitBtn').addEventListener('click', submitWord);
+document.getElementById('wordInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') submitWord();
+});
+
+// ── 清空（老師用）──
+document.getElementById('clearBtn').addEventListener('click', async () => {
+  if (!confirm('確定要清空所有資料嗎？此操作無法復原。')) return;
+  const snap = await getDocs(colRef);
+  const dels = snap.docs.map(d => deleteDoc(doc(db, 'wordcloud_words', d.id)));
+  await Promise.all(dels);
+  showToast('已清空所有資料');
+});
+
+// ── 響應式 ──
+window.addEventListener('resize', () => { resizeCanvas(); renderCloud(); });
+resizeCanvas();
+</script>
+</body>
+</html>
